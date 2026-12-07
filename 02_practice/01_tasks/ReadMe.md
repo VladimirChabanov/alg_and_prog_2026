@@ -8,3 +8,4 @@
 - **Задачи №6: https://contest.yandex.ru/contest/102606/problems/**
 - **Задачи №7: https://contest.yandex.ru/contest/103483/problems/**
 - **Задачи №8: https://contest.yandex.ru/contest/103969/problems/**
+- **Задачи №9: https://contest.yandex.ru/contest/104970/problems/**
