@@ -66,7 +66,7 @@ GET /oauth2/callback/yandex?error=<yandex_error>&state=<state>
    - Параметры одновременно отсутствуют/присутствуют. Ошибка `400 Bad Request` "Некорректный запрос".
    - Присутствует только `code` или `error`, но задублированы. Ошибка `400 Bad Request` "Некорректный запрос".
 
-3. Проверяем наличие в `Xранилище состояний` серверной сессии Яндекса по ключу  `oauth2_login_yandex_session:<хэш от (client_id + state)>`. Здесь `client_id` - это идентификатор `Сервера авторизации` в Яндекс ID.
+3. Проверяем наличие в `Xранилище состояний` серверной сессии Яндекса по ключу  `oauth2_yandex_id_request:<хэш от (client_id + state)>`. Здесь `client_id` - это идентификатор `Сервера авторизации` в Яндекс ID.
 
    - Сессия отсутствует. Возможно она истекла и удалилась или может быть это атака перебором. Ошибка `400 Bad Request`. В теле: `<p>Сессия истекла или не найдена. Попробуйте ещё раз.<p><a href="/login">Вернуться к входу</a>`.
 
@@ -74,13 +74,13 @@ GET /oauth2/callback/yandex?error=<yandex_error>&state=<state>
 
    - Они не равны. Ошибка `400 Bad Request` "Возможна CSRF атака".
 
-5. Достаём из сессии Яндекса параметр `s` и проверяем существование сессии входа `oauth2_login_session:<s>`.
+5. Достаём из сессии Яндекса параметр `s` и проверяем существование сессии входа `oauth2_auth_request:<s>`.
 
    - Сессия отсутствует. Возможно она истекла и удалилась:
-     - Удаляем серверную сессию Яндекса `oauth2_login_yandex_session:<хэш от (client_id + state)>`. Без основной сессии она бесполезна.
+     - Удаляем серверную сессию Яндекса `oauth2_yandex_id_request:<хэш от (client_id + state)>`. Без основной сессии она бесполезна.
      - Ошибка `400 Bad Request`. В теле: `<p>Сессия истекла или не найдена. Попробуйте ещё раз.<p><a href="/login">Вернуться к входу</a>`.
 
-6. Копируем данные серверной сессии Яндекса в локальную переменную и просим `Хранилище состояний` удалить `oauth2_login_yandex_session:<хэш от (client_id + state)>`.
+6. Копируем данные серверной сессии Яндекса в локальную переменную и просим `Хранилище состояний` удалить `oauth2_yandex_id_request:<хэш от (client_id + state)>`.
 
    Далее по сценарию эти данные будут лежать в локальной переменной `yandex_session`.
 
@@ -89,10 +89,9 @@ GET /oauth2/callback/yandex?error=<yandex_error>&state=<state>
    - Он присутствует:
      - Если `error` равен `access_denied` - значит пользователь не одобрил доступ к своим данным. Код ошибки и `error_description` (если есть) не меняем.
      - Если `error` НЕ равен `access_denied` - какая-то другая ошибка. Для простоты заменяем `error` на `server_error`, а `error_description` на `Ошибка аутентификации пользователя через Яндекс ID`.
-     - Достаём из `oauth2_login_session:<s>` исходные `redirect_uri` и `state`;
+     - Достаём из `oauth2_auth_request:<s>` исходные `redirect_uri` и `state`;
      - Отвечаем браузеру редирект на `redirect_uri` и добавляем параметр `state`. Также добавляем параметр `error` и `error_description` (если он есть).
      
-
 8. Если в запросе отсутствует параметр `error`, то присутствует параметр `code` (мы это проверяли ранее). Это значит, что пользователь проверен Яндексом и пользователь одобрил доступ к своим данным. Достаём параметр `code` из запроса.
 
 9. Выполняем обмен кода на токены Яндекса. Действуем как указано в [документации](https://yandex.ru/dev/id/doc/ru/codes/code-url#token-request).
@@ -101,7 +100,7 @@ GET /oauth2/callback/yandex?error=<yandex_error>&state=<state>
 
    - Обмен не удался:
      - Устанавливаем `error` на `server_error`, а `error_description` на `Ошибка получения токенов через Яндекс ID`.
-     - Достаём из `oauth2_login_session:<s>` исходные `redirect_uri` и `state`;
+     - Достаём из `oauth2_auth_request:<s>` исходные `redirect_uri` и `state`;
      - Отвечаем браузеру редирект на `redirect_uri` и добавляем параметр `state`. Также добавляем параметр `error` и `error_description`.
 
 10. Выполняем запрос на Яндекс для получения данных о пользователе. Действуем как указано в [документации](https://yandex.ru/dev/id/doc/ru/user-information).
@@ -110,14 +109,14 @@ GET /oauth2/callback/yandex?error=<yandex_error>&state=<state>
 
     - Получение данных не удалось:
       - Устанавливаем `error` на `server_error`, а `error_description` на `Ошибка получения данных о пользователе через Яндекс ID`.
-      - Достаём из `oauth2_login_session:<s>` исходные `redirect_uri` и `state`;
+      - Достаём из `oauth2_auth_request:<s>` исходные `redirect_uri` и `state`;
       - Отвечаем браузеру редирект на `redirect_uri` и добавляем параметр `state`. Также добавляем параметр `error` и `error_description`.
 
 11. Из полученного json извлекаем `client_id` и проверяем совпадение с нашим из `yandex_session`.
 
     - Не совпадают. Возможна атака или сетевая ошибка:
       - Устанавливаем `error` на `server_error`, а `error_description` на `Ошибка получения данных о пользователе через Яндекс ID`.
-      - Достаём из `oauth2_login_session:<s>` исходные `redirect_uri` и `state`;
+      - Достаём из `oauth2_auth_request:<s>` исходные `redirect_uri` и `state`;
       - Отвечаем браузеру редирект на `redirect_uri` и добавляем параметр `state`. Также добавляем параметр `error` и `error_description`.
 
 12. Из полученного json извлекаем `id` - уникальный идентификатор пользователя Яндекса.
@@ -126,9 +125,9 @@ GET /oauth2/callback/yandex?error=<yandex_error>&state=<state>
 
 14. `Сервер авторизации` в `Хранилище состояний` создаёт ещё одну серверную сессию по ключу `oauth2_authorization_code:<хэш от (client_id + code)>` с временем жизни 5 минут. Эта сессия будет жить от момента отправки клиенту параметра `code` до момента обмена `code` на токены доступа и обновления. Если не обменять `code` на токены за это время, то данные сессии удалятся и нужно будет начинать вход заново.
 
-15. В качестве значений сессии сохраняем данные: `idp=yandex`, `id=<id>` и копируем данные из `oauth2_login_session:<s>`: `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method`, `resource`, `scope`.
+15. В качестве значений сессии сохраняем данные: `idp=yandex`, `id=<id>` и копируем данные из `oauth2_auth_request:<s>`: `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method`, `resource`, `scope`.
 
-16. Просим `Хранилище состояний` удалить `oauth2_login_session:<s>`.
+16. Просим `Хранилище состояний` удалить `oauth2_auth_request:<s>`.
 
     > Предварительно достаём оттуда `redirect_uri` и `state`.
 
