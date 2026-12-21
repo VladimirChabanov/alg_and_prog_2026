@@ -20,7 +20,7 @@
 |`client_secret`|Опциональный|Секрет конфиденциального клиента. Для CIMD-клиентов передавать нельзя|
 |`code_challenge`|Обязательный|PKCE для **всех** клиентов, включая конфиденциальные: `BASE64URL(SHA256(ASCII(code_verifier)))` будет проверяться в ветке опроса `/oauth2/token`|
 |`code_challenge_method`|Обязательный|Только `S256`.|
-|`resource`|Обязательный|URI-идентификатор целевого ресурса. Только одно значение из списка: `https://<app-host>/mcp`, `urn:corp:internal`|
+|`resource`|Обязательный|URI-идентификатор целевого ресурса. Только одно значение из списка: ``https://<app-host>`, `https://<app-host>/mcp`, `urn:corp:internal`|
 |`scope`|Опциональный|Области доступа, разделённые пробелом. По умолчанию: `core:read:write`|
 
 **Возможные варианты ошибок:**
@@ -70,15 +70,15 @@
 
    - `client_type=cimd`. Ожидаем строго публичный клиент: передача параметра `client_secret` в запросе запрещена.
 
-     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_client`.
+     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_reques`.
 
-   - Клиент конфиденциальный. Параметр `client_secret` обязателен в запросе и должен совпасть с зарегистрированным. У себя в базе данных храним хэш, поэтому вычисляем хэш от `client_secret` и затем сравниваем. 
+   - Клиент конфиденциальный. Параметр `client_secret` обязателен в запросе и должен совпасть с зарегистрированным. У себя в базе данных храним хэш, поэтому вычисляем хэш от `client_secret` и затем сравниваем.
      - Параметр отсутствует/пустой/продублирован. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_client`.
 
      - Параметр не совпал. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_client`.
 
    - Клиент публичный (не CIMD). Передача параметра `client_secret` в запросе запрещена.
-     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_client`.
+     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_reques`.
 
 6. Проверяем, что в списке `grant_types` клиента есть `urn:ietf:params:oauth:grant-type:device_code`.
 
@@ -110,25 +110,34 @@
 
     - Параметр продублирован. Ошибка `400 Bad Request` в теле - JSON с параметром `error=invalid_request`.
 
-    - Параметр пустой или содержит значение не из списка: `core:read:write`, `mcp:read:write`. Ошибка `400 Bad Request` в теле - JSON с параметром `error=invalid_scope`.
+    - Параметр пустой или содержит значение не из списка: `admin:read:write`,  `core:read:write`, `mcp:read:write`. Ошибка `400 Bad Request` в теле - JSON с параметром `error=invalid_scope`.
 
-13. Генерируем `device_code` - случайную строку 32 байта, Base64URL без padding.
+13. `Сервер авторизации` вычисляет какие `scope` будут выданы как пересечение множеств `"scopes_supported"` сервера, `allowed_scopes` из данных клиента и запрошенные `scope` из запроса.
 
-14. Генерируем `user_code`: 8 символов из алфавита без похожих символов и без гласных - цифры `2-9` и буквы `BCDFGHJKLMNPQRSTVWXZ`, формат `XXXX-XXXX`.
+    - Если `client_type` клиент равен `cimd` и его `allowed_scopes` пустой (т.к. в CIMD часто `scope`-ы не указывает), то выдаваемые `scope` вычисляются как пересечение множеств `"scopes_supported"` сервера и запрошенные `scope` из запроса.
+
+    - Смотрим итоговые выдаваемые `scope`.
+      
+      - Пустое множество. Ошибка `400 Bad Request` в теле - JSON с параметром `error=invalid_scope`.
+
+14. Генерируем `device_code` - случайную строку 32 байта, Base64URL без padding.
+
+15. Генерируем `user_code`: 8 символов из алфавита без похожих символов и без гласных - цифры `2-9` и буквы `BCDFGHJKLMNPQRSTVWXZ`, формат `XXXX-XXXX`.
 
     > Гласные исключаем, чтобы `user_code` не складывался в слова, а похожие символы (`0/O`, `1/I/L`) - чтобы не ошибались при вводе.
 
-15. Проверяем уникальность `user_code` среди активных сессий: ищем в `Хранилище состояний` ключ `oauth2_device_user_code:<user_code>`.
+16. Проверяем уникальность `user_code` среди активных сессий: ищем в `Хранилище состояний` ключ `oauth2_device_user_code:<user_code>`.
 
     - Ключ найден. Повторяем генерацию `user_code` и проверку сессии в `Хранилище состояний`.
 
-16. Создаём в `Хранилище состояний` серверную сессию по ключу `oauth2_device_code:<хэш от device_code>` со временем жизни 5 минут. Значения сессии:
+17. Создаём в `Хранилище состояний` серверную сессию по ключу `oauth2_device_code:<хэш от device_code>` со временем жизни 5 минут. Значения сессии:
 
     |Поле|Значение|
     |---|---|
     |`client_id`|Аутентифицированный клиент|
+    |`client_name`|Название клиента и за данных о клиенте|
     |`resource`|Из запроса|
-    |`scope`|Из запроса|
+    |`scope`|Вычисленный `scope`|
     |`code_challenge`|Из запроса|
     |`code_challenge_method`|`S256`|
     |`status`|`pending`|
@@ -137,10 +146,10 @@
     |`poll_interval`|5 секунд - начальное значение интервала опроса|
     |`last_poll_at`|Пусто - заполняется в ветке опроса в `/oauth2/token`|
 
-17. Отдельно в `Хранилище состояний` создаём серверную сессию по ключу `oauth2_device_user_code:<user_code>` и значением - `<хэш от device_code>`, время жизни 5 минут.
+18. Отдельно в `Хранилище состояний` создаём серверную сессию по ключу `oauth2_device_user_code:<user_code>` и значением - `<хэш от device_code>`, время жизни 5 минут.
 
     > Это "ссылка" на основную сессию, она будет использоваться в подтверждающем эндпоинте `/oauth2/device/confirm`.
 
-18. Отвечаем клиенту `200 OK`, тело - JSON с параметрами `device_code`, `user_code`, `verification_uri` = `https://<app-host>/oauth2/device/confirm`, `verification_uri_complete` = `https://<app-host>/oauth2/device/confirm?user_code=<user_code>`, `expires_in=300`, `interval=5`.
+19. Отвечаем клиенту `200 OK`, тело - JSON с параметрами `device_code`, `user_code`, `verification_uri` = `https://<app-host>/oauth2/device/confirm`, `verification_uri_complete` = `https://<app-host>/oauth2/device/confirm?user_code=<user_code>`, `expires_in=300`, `poll_interval=5`.
 
 > Клиент передаст `user_code` в интерфейс браузера или телеграм-боту и они уже покажут код пользователю. При этом клиент начинает опрос ветки `grant_type=urn:ietf:params:oauth:grant-type:device_code` в `/oauth2/token` и когда пользователь на другом устройстве разрешит вход, клиент сможет получить от `/oauth2/token` токены доступа и обновления.

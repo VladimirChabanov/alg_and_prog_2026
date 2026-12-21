@@ -33,9 +33,10 @@ GET /oauth2/device/confirm?user_code=W7KD-Q3RT
 
 **POST запрос (заголовки):**
 
-| Заголовок      | Обязательность | Описание                                                     |
-| -------------- | -------------- | ------------------------------------------------------------ |
-| `Content-Type` | Обязательный   | Строго `application/x-www-form-urlencoded`. Любое другое значение - ошибка |
+| Заголовок       | Обязательность | Описание                                                     |
+| --------------- | -------------- | ------------------------------------------------------------ |
+| `Content-Type`  | Обязательный   | Строго `application/x-www-form-urlencoded`. Любое другое значение - ошибка |
+| `Authorization` | Обязательный   | `Bearer <access_token>`. Core-токен утверждающего пользователя: JWT `Сервера авторизации` для ресурса `Сервера авторизации` со scope `core:read:write`. Токен клиента (`aud` не равен ресурсу `Сервера авторизации`) подтверждать вход не может |
 
 **POST запрос (тело запроса):**
 
@@ -43,15 +44,15 @@ GET /oauth2/device/confirm?user_code=W7KD-Q3RT
 | ----------- | -------------- | ------------------------------------------------------------ |
 | `user_code` | Обязательный   | Код вида `XXXX-XXXX`                                         |
 | `action`    | Обязательный   | Решение пользователя: строго `approve` или `deny`. Любое другое значение - ошибка |
-| `user_id`   | Обязательный   | Идентификатор пользователя на `Сервере авторизации` который одобрил/отказал в авторизации |
 
 **Пример запроса:**
 
 ```http
 POST /oauth2/device/confirm
+Authorization: Bearer eyJhbGciOi...
 Content-Type: application/x-www-form-urlencoded
 
-user_code=W7KD-Q3RT&action=approve&user_id=42
+user_code=W7KD-Q3RT&action=approve
 ```
 
 **Успешный сценарий:**
@@ -62,49 +63,52 @@ user_code=W7KD-Q3RT&action=approve&user_id=42
 
 Ответы `Сервера авторизации` - структурированные JSON-ошибки. Тексты страниц, соответствующие каждому коду, формирует бэкенд/бот.
 
-| Код                      | Тело ответа                      | Когда возникает                                              |
-| :----------------------- | :------------------------------- | :----------------------------------------------------------- |
-| `405 Method Not Allowed` | -                                | Запрос пришёл методом, отличным от `GET` и `POST`. Добавляется заголовок `Allow: GET, POST` |
-| `400 Bad Request`        | `{"error": "invalid_request"}`   | Метод POST с некорректным `Content-Type`; отсутствует/пустой/продублирован любой параметр; `action` не `approve`/`deny` |
-| `400 Bad Request`        | `{"error": "invalid_user_code"}` | Нет сессии `oauth2_device_user_code:<user_code>` или основной сессии `oauth2_device_code:<хэш от device_code>` |
-| `400 Bad Request`        | `{"error": "expired_token"}`     | Время жизни основной сессии истекло                          |
+| Код                      | Тело ответа                       | Когда возникает                                              |
+| :----------------------- | :-------------------------------- | :----------------------------------------------------------- |
+| `405 Method Not Allowed` | —                                 | Запрос пришёл методом, отличным от `GET` и `POST`. Добавляется заголовок `Allow: GET, POST` |
+| `400 Bad Request`        | `{"error": "invalid_request"}`    | POST с некорректным `Content-Type`; отсутствует/пустой/продублирован любой параметр; `user_code` не соответствует формату `XXXX-XXXX`; `action` не `approve`/`deny` |
+| `400 Bad Request`        | `{"error": "invalid_user_code"}`  | Нет сессии `oauth2_device_user_code:<user_code>` или основной сессии `oauth2_device_code:<хэш от device_code>` |
+| `400 Bad Request`        | `{"error": "expired_token"}`      | Время жизни основной сессии истекло                          |
+| `401 Unauthorized`       | `{"error": "invalid_token"}`      | Заголовок `Authorization` отсутствует, не по формату `Bearer`, токен не jwt, подпись не сошлась, `iss` не наш сервер, токен истёк, `sub` отсутствует или пустой, пользователь по `sub` не найден |
+| `403 Forbidden`          | `{"error": "insufficient_scope"}` | `aud` токена не равен ресурсу `Сервера авторизации`, в `scope` нет `core:read:write`, пользователь заблокирован |
 
 > При желании можете ограничить количество запросов в секунду на этот эндпоинт и количество попыток использования одного и того же `user_code`, чтобы уменьшить шанс успешного брутфорса.
 
 ### Сценарий GET
 
+1. ### Сценарий GET
+
 `Сервер авторизации` получил запрос.
 
 1. Проверяем метод запроса. Допустимы `GET` и `POST`.
 
-   - Запрос пришёл другим методом. Ошибка `400 Bad Request`, `{"error": "invalid_request"}`.
+   - Запрос пришёл другим методом. Ошибка `405 Method Not Allowed` с заголовком `Allow: GET, POST`.
 
 2. Определяем присутствие в запросе `user_code`.
 
-   - Параметр отсутствует/пустой/продублирован. Ошибка `400 Bad Request` "Некорректный запрос".
+   - Параметр отсутствует/пустой/продублирован. Ошибка `400 Bad Request`, тело - JSON `{"error": "invalid_request"}`.
 
 3. Ищем в `Хранилище состояний` серверную сессию по ключу `oauth2_device_user_code:<user_code>`.
 
-   - Сессия отсутствует. Код введён с ошибкой, уже обработан или это перебор. Ошибка `400 Bad Request`, `{"error": "invalid_user_code"}`.
+   - Сессия отсутствует. Код введён с ошибкой, уже обработан или это перебор. Ошибка `400 Bad Request`, тело - JSON `{"error": "invalid_user_code"}`.
 
 4. Достаём из сессии значение `<хэш от device_code>` и ищем основную сессию по ключу `oauth2_device_code:<хэш от device_code>`.
 
-   - Сессия отсутствует. Просим `Хранилище состояний` удалить ключ `oauth2_device_user_code:<user_code>`, чтобы он не висел без основной сессии. Ошибка `400 Bad Request`, `{"error": "invalid_user_code"}`.
+   - Сессия отсутствует. Просим `Хранилище состояний` удалить ключ `oauth2_device_user_code:<user_code>`, чтобы он не висел без основной сессии. Ошибка `400 Bad Request`, тело - JSON `{"error": "invalid_user_code"}`.
 
 5. Проверяем `expires_at` основной сессии.
 
-   - Срок истёк. Просим `Хранилище состояний` удалить обе сессии. Ошибка `400 Bad Request`, `{"error": "expired_token"}`.
+   - Срок истёк. Просим `Хранилище состояний` удалить обе сессии. Ошибка `400 Bad Request`, тело - JSON `{"error": "expired_token"}`.
 
-6. Проверяем `status` процесса входа из сессии `oauth2_device_code:<хэш от device_code>`.
+6. Проверяем `status` процесса входа из основной сессии.
 
    - Статус `approved`. Отвечаем `200 OK`, `{"status": "already_approved"}`. Сценарий завершён.
    - Статус `denied`. Отвечаем `200 OK`, `{"status": "already_denied"}`. Сценарий завершён.
    - Статус `pending`. Продолжаем сценарий. Пользователь ещё не принял решение.
+
 7. Отвечаем бэкенду `200 OK`, `{"status": "pending", "client_name": ..., "resource": ..., "scope": ...}`. Бэкенд формирует страницу подтверждения и включает в форму скрытое поле `user_code`.
 
 ### Сценарий POST
-
-`Сервер авторизации` получил запрос.
 
 1. Проверяем метод запроса. Допустим только `POST` (GET обрабатывается сценарием выше).
 
@@ -112,50 +116,80 @@ user_code=W7KD-Q3RT&action=approve&user_id=42
 
 2. Проверяем заголовок `Content-Type`.
 
-   - Заголовок отсутствует или значение не строго равно `application/x-www-form-urlencoded`. Ошибка `400 Bad Request`, `{"error": "invalid_request"}`.
+   - Заголовок отсутствует или значение не строго равно `application/x-www-form-urlencoded`. Ошибка `400 Bad Request`, тело - JSON `{"error": "invalid_request"}`.
 
-3. Определяем присутствие в запросе `user_code`, `action`, `user_id`.
+3. Проверяем присутствие заголовка `Authorization`.
 
-   - Любой параметр отсутствует/пустой/продублирован. Ошибка `400 Bad Request`, `{"error": "invalid_request"}`.
+   - Заголовок отсутствует. Ошибка `401 Unauthorized`, тело - JSON `{"error": "invalid_token"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer`.
 
-4. Ищем в `Хранилище состояний` серверную сессию по ключу `oauth2_device_user_code:<user_code>`.
+4. Проверяем данные заголовка `Authorization` и сам токен.
 
-   - Сессия отсутствует. Ошибка `400 Bad Request`, `{"error": "invalid_user_code"}`.
+   - Заголовок не по формату `Bearer <токен>`. Ошибка `401 Unauthorized`, тело - JSON `{"error": "invalid_token"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer`.
+   - Токен отсутствует/не jwt/подпись не сошлась/истёк. Ошибка `401 Unauthorized`, тело - JSON `{"error": "invalid_token"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="invalid_token"`.
 
-5. Достаём `<хэш от device_code>` и ищем основную сессию `oauth2_device_code:<хэш от device_code>`.
+5. Проверяем claim `iss` токена.
 
-   - Сессия отсутствует. Просим удалить ключ `oauth2_device_user_code:<user_code>`. Ошибка `400 Bad Request`, `{"error": "invalid_user_code"}`.
+   - Значение не равно `https://<app-host>`. Ошибка `401 Unauthorized`, тело - JSON `{"error": "invalid_token"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="invalid_token"`.
 
-6. Проверяем `expires_at` основной сессии.
+6. Проверяем claim `aud` токена.
 
-   - Срок истёк. Просим `Хранилище состояний` удалить обе сессии. Ошибка `400 Bad Request`, `{"error": "expired_token"}`. Клиент при следующем опросе получит `expired_token`.
+   - Значение не равно `https://<app-host>`. Ошибка `403 Forbidden`, тело - JSON `{"error": "insufficient_scope"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="insufficient_scope", scope="core:read:write"`.
 
-7. Проверяем `action`.
+7. Проверяем список `scope` токена.
 
-   - Значение не равно `approve` и не равно `deny`. Ошибка `400 Bad Request`, `{"error": "invalid_request"}`.
+   - Scope `core:read:write` отсутствует. Ошибка `403 Forbidden`, тело - JSON `{"error": "insufficient_scope"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="insufficient_scope", scope="core:read:write"`.
 
-8. Если `action=deny`:
+8. Извлекаем из токена claim `sub` - внутренний идентификатор утверждающего пользователя.
 
-   - Устанавливаем в основной сессии:
+   - Claim отсутствует или пустой. Ошибка `401 Unauthorized`, тело - JSON `{"error": "invalid_token"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="invalid_token"`.
 
-     | Поле             | Значение                                         |
-     | ---------------- | ------------------------------------------------ |
-     | `status`         | `denied`                                         |
-     | `user_id`        | Внутренний идентификатор пользователя из запроса |
-     | `approved_scope` | Одобренный `scope` из сессии device_code         |
-   
-   - Отвечаем `200 OK`, `{"status": "denied"}`. Сценарий завершён.
+9. Формируем запрос к БД: выбираем строку из таблицы пользователей с идентификатором `user_id` = `sub`.
 
-   - Клиент при следующем опросе получит `access_denied` и прекратит опрос. Сессию не удаляем: её доберёт ветка опроса при первой же попытке обмена.
+   - Запись не найдена. Ошибка `401 Unauthorized`, тело - JSON `{"error": "invalid_token"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="invalid_token"`.
+   - Значение поля `active` равно `false`. Ошибка `403 Forbidden`, тело - JSON `{"error": "insufficient_scope"}`, `error_description`: "Пользователь заблокирован".
 
-9. Если `action=approve` устанавливаем в основной сессии:
+10. Определяем присутствие в запросе `user_code` и `action`.
 
-   |Поле|Значение|
-   |---|---|
-   |`status`|`approved`|
-   |`user_id`|Внутренний идентификатор пользователя из запроса|
-   |`approved_scope`|Одобренный `scope` из сессии device_code|
+    - Любой параметр отсутствует/пустой/продублирован. Ошибка `400 Bad Request`, тело - JSON `{"error": "invalid_request"}`.
 
-   > Сессию не удаляем и ключ `oauth2_device_user_code:<user_code>` не удаляем: по ним шаги GET и POST вернут `already_approved`, если бэкенд повторно запросит состояние. Одноразовость обеспечивает ветка опроса - она удаляет сессию до выдачи токенов.
+11. Ищем в `Хранилище состояний` серверную сессию по ключу `oauth2_device_user_code:<user_code>`.
 
-10. Отвечаем бэкенду `200 OK`, `{"status": "approved"}`. Сценарий завершён.
+    - Сессия отсутствует. Ошибка `400 Bad Request`, тело - JSON `{"error": "invalid_user_code"}`.
+
+12. Достаём `<хэш от device_code>` и ищем основную сессию `oauth2_device_code:<хэш от device_code>`.
+
+    - Сессия отсутствует. Просим удалить ключ `oauth2_device_user_code:<user_code>`. Ошибка `400 Bad Request`, тело - JSON `{"error": "invalid_user_code"}`.
+
+13. Проверяем `expires_at` основной сессии.
+
+    - Срок истёк. Просим `Хранилище состояний` удалить обе сессии. Ошибка `400 Bad Request`, тело - JSON `{"error": "expired_token"}`.
+
+14. Проверяем `status` основной сессии.
+
+    - Статус `approved`. Отвечаем `200 OK`, `{"status": "already_approved"}`. Сценарий завершён.
+    - Статус `denied`. Отвечаем `200 OK`, `{"status": "already_denied"}`. Сценарий завершён.
+    - Статус `pending`. Продолжаем сценарий.
+
+15. Если `action=deny`:
+
+    - Устанавливаем в основной сессии:
+
+      | Поле     | Значение |
+      | :------- | :------- |
+      | `status` | `denied` |
+
+    - Отвечаем `200 OK`, `{"status": "denied"}`. Сценарий завершён.
+
+    - Клиент при следующем опросе получит `access_denied` и прекратит опрос. Сессию не удаляем: её доберёт ветка опроса при первой же попытке обмена.
+
+16. Если `action=approve`, устанавливаем в основной сессии:
+
+    | Поле             | Значение                            |
+    | :--------------- | :---------------------------------- |
+    | `status`         | `approved`                          |
+    | `user_id`        | Значение claim `sub` токена         |
+    | `approved_scope` | Значение `scope` из основной сессии |
+
+    > Сессию не удаляем и ключ `oauth2_device_user_code:<user_code>` не удаляем: по ним шаги GET и POST вернут `already_approved`, если бэкенд повторно запросит состояние. Одноразовость обеспечивает ветка опроса - она удаляет сессию до выдачи токенов.
+
+17. Отвечаем бэкенду `200 OK`, `{"status": "approved"}`. Сценарий завершён.
