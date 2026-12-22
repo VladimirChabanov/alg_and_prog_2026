@@ -28,7 +28,7 @@
 
 - [AUT-13 GET /users/me](./AUT-13.md)
 - [AUT-14 GET /users/{user_id}](./AUT-14.md)
-- [AUT-15 POST /users/{user_id}/logout](./AUT-15.md)
+- [AUT-15 POST /users/me/logout](./AUT-15.md)
 
 ## Часть 5. Администрирование пользователей
 

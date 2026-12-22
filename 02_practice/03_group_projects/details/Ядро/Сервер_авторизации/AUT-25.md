@@ -14,14 +14,14 @@
 
 **Параметры запроса:**
 
-|Параметр|Обязательность|Описание|
-|---|---|---|
-|`client_id`|Обязательный|Идентификатор клиента в нашем `Сервере авторизации`|
-|`client_secret`|Опциональный|Секрет конфиденциального клиента. Для CIMD-клиентов передавать нельзя|
-|`code_challenge`|Обязательный|PKCE для **всех** клиентов, включая конфиденциальные: `BASE64URL(SHA256(ASCII(code_verifier)))` будет проверяться в ветке опроса `/oauth2/token`|
-|`code_challenge_method`|Обязательный|Только `S256`.|
-|`resource`|Обязательный|URI-идентификатор целевого ресурса. Только одно значение из списка: ``https://<app-host>`, `https://<app-host>/mcp`, `urn:corp:internal`|
-|`scope`|Опциональный|Области доступа, разделённые пробелом. По умолчанию: `core:read:write`|
+| Параметр                | Обязательность | Описание                                                                                                                                         |
+| ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `client_id`             | Обязательный   | Идентификатор клиента в нашем `Сервере авторизации`                                                                                              |
+| `client_secret`         | Опциональный   | Секрет конфиденциального клиента. Для CIMD-клиентов передавать нельзя                                                                            |
+| `code_challenge`        | Обязательный   | PKCE для **всех** клиентов, включая конфиденциальные: `BASE64URL(SHA256(ASCII(code_verifier)))` будет проверяться в ветке опроса `/oauth2/token` |
+| `code_challenge_method` | Обязательный   | Только `S256`.                                                                                                                                   |
+| `resource`              | Обязательный   | URI-идентификатор целевого ресурса. Только одно значение из списка: ``https://<app-host>`, `https://<app-host>/mcp`, `urn:core:internal`         |
+| `scope`                 | Опциональный   | Области доступа, разделённые пробелом. По умолчанию: `core:read:write`                                                                           |
 
 **Возможные варианты ошибок:**
 
@@ -70,7 +70,7 @@
 
    - `client_type=cimd`. Ожидаем строго публичный клиент: передача параметра `client_secret` в запросе запрещена.
 
-     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_reques`.
+     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_request`.
 
    - Клиент конфиденциальный. Параметр `client_secret` обязателен в запросе и должен совпасть с зарегистрированным. У себя в базе данных храним хэш, поэтому вычисляем хэш от `client_secret` и затем сравниваем.
      - Параметр отсутствует/пустой/продублирован. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_client`.
@@ -78,7 +78,7 @@
      - Параметр не совпал. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_client`.
 
    - Клиент публичный (не CIMD). Передача параметра `client_secret` в запросе запрещена.
-     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_reques`.
+     - Параметр присутствует. Ошибка `400 Bad Request`, тело - JSON с `error=invalid_request`.
 
 6. Проверяем, что в списке `grant_types` клиента есть `urn:ietf:params:oauth:grant-type:device_code`.
 
@@ -102,7 +102,7 @@
 
 11. Проверяем `resource`.
 
-    - Значение не из списка: `https://<app-host>/mcp`, `urn:corp:internal`. Ошибка `400 Bad Request` в теле - JSON с параметром `error=invalid_target`.
+    - Значение не из списка: `https://<app-host>`, `https://<app-host>/mcp`, `urn:core:internal`. Ошибка `400 Bad Request` в теле - JSON с параметром `error=invalid_target`.
 
 12. `Сервер авторизации` проверяет наличие `scope`.
 
@@ -150,6 +150,6 @@
 
     > Это "ссылка" на основную сессию, она будет использоваться в подтверждающем эндпоинте `/oauth2/device/confirm`.
 
-19. Отвечаем клиенту `200 OK`, тело - JSON с параметрами `device_code`, `user_code`, `verification_uri` = `https://<app-host>/oauth2/device/confirm`, `verification_uri_complete` = `https://<app-host>/oauth2/device/confirm?user_code=<user_code>`, `expires_in=300`, `poll_interval=5`.
+19. Отвечаем клиенту `200 OK`, тело - JSON с параметрами `device_code`, `user_code`, `verification_uri` = `https://<app-host>/oauth2/device/confirm`, `verification_uri_complete` = `https://<app-host>/oauth2/device/confirm?user_code=<user_code>`, `expires_in=300`, `interval=5`.
 
 > Клиент передаст `user_code` в интерфейс браузера или телеграм-боту и они уже покажут код пользователю. При этом клиент начинает опрос ветки `grant_type=urn:ietf:params:oauth:grant-type:device_code` в `/oauth2/token` и когда пользователь на другом устройстве разрешит вход, клиент сможет получить от `/oauth2/token` токены доступа и обновления.

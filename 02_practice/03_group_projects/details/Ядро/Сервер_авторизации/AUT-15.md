@@ -21,7 +21,7 @@
 **Пример запроса:**
 
 ```http
-POST /users/EMTJguCHaoeK1t8URWbuGJSstwE9Melhoa2OwvFr/logout HTTP/1.1
+POST /users/me/logout HTTP/1.1
 Host: app.com
 Authorization: Bearer eyJhbGciOi...
 ```
@@ -64,9 +64,7 @@ Authorization: Bearer eyJhbGciOi...
    
 5. `Сервер авторизации` проверяет список `scope` токена.
 
-   - Scope `admin:read:write` отсутствует. У клиента нет прав на админские операции. Ошибка `403 Forbidden` `{"error_description": "Недостаточно прав"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="insufficient_scope", scope="core:read:write"`.
-
-     > Значит клиенту через который работает пользователь запрещено получать доступ к серверу авторизации с правами админа или клиент не запросил соответствующий доступ по какой-то причине.
+   - Scope `core:read:write` отсутствует. Ошибка `403 Forbidden` `{"error_description": "Недостаточно прав"}`. Дополнительно устанавливаем заголовок `WWW-Authenticate: Bearer error="insufficient_scope", scope="core:read:write"`.
 
 6. `Сервер авторизации` извлекает из токена claim `sub`. Его значение равно `user_id`.
 
